@@ -9,7 +9,7 @@ permissions:
   id-token: write
 
 jobs:
-  npm:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,10 +19,20 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - run: npm test
       - run: node scripts/build-plugin.js --check
-      - name: publish with provenance
-        run: npm publish --provenance --access public
+      - name: publish to npm (when credentials are configured)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::notice title=fenceline::NPM_TOKEN is not configured — skipping npm publish. Run 'npm publish --access public' locally or add the secret."
+            exit 0
+          fi
+          if npm view "fenceline@${VERSION}" version >/dev/null 2>&1; then
+            echo "::notice title=fenceline::fenceline@${VERSION} is already on npm — skipping."
+            exit 0
+          fi
+          npm publish --provenance --access public
       - name: GitHub release
         run: gh release create "$GITHUB_REF_NAME" --generate-notes --title "fenceline $GITHUB_REF_NAME"
         env:
