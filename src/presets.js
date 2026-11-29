@@ -73,7 +73,9 @@ function choosePreset(stack) {
 // Layers and modules the scanner decides on, independent of the preset.
 function chooseLayers(profile) {
   const layers = profile.stack.monorepo ? ['monorepo'] : [];
-  const modules = profile.risks.some((r) => r.id === 'migrations' && r.deps.length) ? ['migrations'] : [];
+  // A migrations/ (or prisma/, alembic/) tree is enough to protect it: waiting for a recognised ORM
+  // dependency left the scanner reporting a human-only zone that the enforcer did not deny.
+  const modules = profile.risks.some((r) => r.id === 'migrations' && (r.deps.length || r.paths.length)) ? ['migrations'] : [];
   return { layers, modules };
 }
 

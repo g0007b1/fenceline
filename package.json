@@ -1,22 +1,70 @@
 {
   "name": "fenceline",
-  "version": "0.6.0",
-  "description": "Hooks that deny, not prompts that hope. One command makes any repo safe and productive for AI coding agents: parsed shell guards, a stop hook that runs your checks, layered docs, safe-lists, fragile-zone detection. Cursor, Claude Code, Codex, Gemini CLI, Copilot. Node, Python, Go, Rust.",
-  "bin": { "fenceline": "bin/fenceline.js" },
+  "version": "0.7.0",
+  "description": "Runtime policy for AI coding agents, and proof that it holds: hooks that deny protected paths, run your checks, and a verify command that checks every runtime is wired and fail-closed. Claude Code, Cursor, Codex, Gemini CLI, Copilot.",
+  "bin": {
+    "fenceline": "bin/fenceline.js"
+  },
   "type": "commonjs",
-  "engines": { "node": ">=18" },
-  "files": ["bin", "src", "hooks", "presets", "templates", "skill", "docs", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin",
+    "src",
+    "hooks",
+    "presets",
+    "templates",
+    "skill",
+    "docs",
+    "plugin",
+    ".claude-plugin",
+    "action.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node test/run.js",
-    "scan": "node bin/fenceline.js scan"
+    "lint": "node scripts/lint.js",
+    "scan": "node bin/fenceline.js scan",
+    "verify": "node bin/fenceline.js verify",
+    "build:plugin": "node scripts/build-plugin.js",
+    "check:plugin": "node scripts/build-plugin.js --check",
+    "prepublishOnly": "node scripts/build-plugin.js --check && node test/run.js"
   },
   "keywords": [
-    "ai", "agents", "coding-agents", "agentic-coding", "cursor", "claude-code", "codex", "gemini-cli", "copilot", "hooks", "guardrails",
-    "agents.md", "claude.md", "cursor-rules", "developer-experience", "devex", "safe-list", "llm"
+    "ai",
+    "agents",
+    "coding-agents",
+    "agentic-coding",
+    "cursor",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "copilot",
+    "hooks",
+    "guardrails",
+    "policy",
+    "policy-as-code",
+    "agents.md",
+    "claude.md",
+    "cursor-rules",
+    "developer-experience",
+    "devex",
+    "safe-list",
+    "llm",
+    "verification",
+    "audit"
   ],
   "author": "Dmitry Izgagin",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/g0007b1/fenceline.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/g0007b1/fenceline.git"
+  },
   "homepage": "https://github.com/g0007b1/fenceline#readme",
-  "bugs": { "url": "https://github.com/g0007b1/fenceline/issues" }
+  "bugs": {
+    "url": "https://github.com/g0007b1/fenceline/issues"
+  }
 }

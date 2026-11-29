@@ -42,7 +42,7 @@ it('init writes hooks, rules, commands, docs for five runtimes', () => {
   const r = run(app, ['init', '--runtime', 'cursor', '--runtime', 'claude', '--runtime', 'codex', '--runtime', 'gemini', '--runtime', 'copilot', '--siblings', '../backend']);
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   for (const f of ['AGENTS.md', 'CLAUDE.md', 'docs/agent-safe-tasks.md', 'docs/README.md', 'docs/adr/_TEMPLATE.md', '.cursor/hooks.json', '.claude/settings.json', '.codex/hooks.json', '.gemini/settings.json', '.github/hooks/fenceline.json',
-    '.cursor/rules/fenceline-expo-native.mdc', '.claude/rules/fenceline-react-components.md', 'docs/agent-rules/fenceline-agent-workflow.md', '.github/instructions/fenceline-react-components.instructions.md',
+    '.cursor/rules/fenceline-expo-native.mdc', '.claude/rules/fenceline-react-components.md', 'docs/agent-rules/fenceline-agent-workflow.md', '.github/instructions/fenceline-react-components.instructions.md', 'GEMINI.md',
     '.cursor/commands/fenceline-review.md', '.claude/commands/fenceline-pr.md', 'docs/features-booking.md', '.fenceline/hooks/guard-read.js']) assert(fs.existsSync(path.join(app, f)), f);
   const claudeRule = fs.readFileSync(path.join(app, '.claude/rules/fenceline-react-components.md'), 'utf8');
   assert(claudeRule.startsWith('---\ndescription:') && claudeRule.includes('paths:\n  - "**/*.tsx"'), 'claude rule has paths frontmatter');
@@ -52,6 +52,13 @@ it('init writes hooks, rules, commands, docs for five runtimes', () => {
   assert.strictEqual(cursor.hooks.preToolUse[0].matcher, 'Write|Delete'); assert(cursor.hooks.postToolUse && cursor.hooks.beforeReadFile);
   const claude = JSON.parse(fs.readFileSync(path.join(app, '.claude/settings.json'), 'utf8'));
   assert(!JSON.stringify(claude).includes('MultiEdit') && JSON.stringify(claude).includes('PowerShell') && claude.hooks.SessionStart[0].matcher.includes('compact'));
+  const pre = claude.hooks.PreToolUse.flatMap((e) => e.hooks);
+  assert(pre.length && pre.every((h) => h.onFailure === 'block'), 'claude PreToolUse guards are fail-closed');
+  assert(claude.permissions.deny.includes('Edit(/.env)') && claude.permissions.deny.includes('Edit(/.fenceline/**)'), 'native permission rules written');
+  const gem = JSON.parse(fs.readFileSync(path.join(app, '.gemini/settings.json'), 'utf8'));
+  const gemMatchers = gem.hooks.BeforeTool.map((e) => e.matcher);
+  assert(gemMatchers.includes('^(write_file|replace)$') && !gemMatchers.some((m) => m.includes('edit')), 'Gemini has no edit tool');
+  assert(fs.readFileSync(path.join(app, 'GEMINI.md'), 'utf8').includes('@./AGENTS.md'), 'Gemini context imports AGENTS.md');
   const cfg = JSON.parse(fs.readFileSync(path.join(app, '.fenceline/config.json'), 'utf8'));
   assert.strictEqual(cfg.version, 3); assert.strictEqual(cfg.checks.length, 2); assert(cfg.denyRead.length > 0 && cfg.protectedBranches.includes('main'));
   assert(fs.readFileSync(path.join(app, '.gitignore'), 'utf8').includes('.fenceline/state/'));
@@ -61,6 +68,62 @@ it('init writes hooks, rules, commands, docs for five runtimes', () => {
 it('check and doctor pass', () => {
   const c = run(app, ['check']); assert.strictEqual(c.status, 0, c.stdout);
   const dr = run(app, ['doctor']); assert.strictEqual(dr.status, 0, dr.stdout);
+});
+it('verify: proves wiring, integrity and fail-closed guards; --fix restores', () => {
+  const good = run(app, ['verify', '--json']);
+  assert.strictEqual(good.status, 0, good.stdout + good.stderr);
+  const parsed = JSON.parse(good.stdout);
+  assert(parsed.ok && parsed.checks.find((c) => c.id === 'claude-fail-closed').status === 'ok');
+  assert(parsed.checks.find((c) => c.id === 'hooks-integrity').status === 'ok');
+  const hookFile = path.join(app, '.fenceline/hooks/guard-write.js');
+  const saved = fs.readFileSync(hookFile, 'utf8');
+  fs.writeFileSync(hookFile, saved + '\n// tampered\n');
+  const bad = run(app, ['verify', '--json']);
+  assert.notStrictEqual(bad.status, 0);
+  assert(JSON.parse(bad.stdout).checks.some((c) => c.id === 'hooks-integrity' && c.status === 'fail'));
+  assert.strictEqual(run(app, ['verify', '--fix']).status, 0);
+  assert.strictEqual(run(app, ['verify']).status, 0);
+  assert.strictEqual(JSON.parse(run(app, ['verify', '--sarif']).stdout).version, '2.1.0');
+  const sf = path.join(app, '.claude/settings.json');
+  const settings = JSON.parse(fs.readFileSync(sf, 'utf8'));
+  for (const e of settings.hooks.PreToolUse) for (const h of e.hooks) delete h.onFailure;
+  fs.writeFileSync(sf, JSON.stringify(settings));
+  const fo = run(app, ['verify', '--json']);
+  assert.notStrictEqual(fo.status, 0);
+  assert(JSON.parse(fo.stdout).checks.some((c) => c.id === 'claude-fail-closed' && c.status === 'fail'));
+  assert.strictEqual(run(app, ['verify', '--fix']).status, 0);
+});
+it('verify refuses a repository that never ran init', () => {
+  const empty = path.join(tmp, 'not-init'); fs.mkdirSync(empty);
+  const r = run(empty, ['verify', '--json']); assert.strictEqual(r.status, 2);
+  assert.strictEqual(JSON.parse(r.stdout).initialized, false);
+});
+it('policy: show, export and check read the same config', () => {
+  const shown = run(app, ['policy', 'show']).stdout;
+  assert(shown.includes('Protected writes') && shown.includes('npm run lint'));
+  const exp = JSON.parse(run(app, ['policy', 'export', '--format', 'json']).stdout);
+  assert.strictEqual(exp.schema, 'fenceline/policy@1'); assert(exp.protectedWrites.length > 0);
+  const cl = JSON.parse(run(app, ['policy', 'export', '--format', 'claude']).stdout);
+  assert(cl.permissions.deny.includes('Edit(/.env)'));
+  assert.strictEqual(run(app, ['policy', 'check']).status, 0);
+});
+it('plugin mode: inert before init, enforced after, fail-closed when the policy disappears', () => {
+  const pluginHook = path.join(__dirname, '..', 'plugin', 'hooks', 'guard-write.js');
+  const call = (cwd) => d(spawnSync('node', [pluginHook, '--runtime', 'claude', '--plugin'], { cwd, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '.env' } }) }).stdout);
+  const empty = path.join(tmp, 'plugin-empty'); fs.mkdirSync(empty);
+  assert.strictEqual(call(empty), 'allow', 'no .fenceline: the plugin does nothing');
+  assert.strictEqual(call(app), 'deny', 'initialised repo: the plugin enforces its policy');
+  const tampered = path.join(tmp, 'plugin-tampered'); fs.mkdirSync(path.join(tampered, '.fenceline'), { recursive: true });
+  assert.strictEqual(call(tampered), 'deny', 'policy deleted after init: fail closed');
+});
+it('duplicate hook wiring (Cursor imports Claude hooks) is collapsed, not double-run', () => {
+  const cmd = 'rm -rf /';
+  const h = require('crypto').createHash('sha1').update('shell:' + cmd).digest('hex').slice(0, 20);
+  const dir = path.join(app, '.fenceline/state/locks'); fs.mkdirSync(dir, { recursive: true });
+  const p = path.join(dir, h); fs.writeFileSync(p, 'held');
+  try { assert.strictEqual(S(app, cmd), 'allow', 'concurrent duplicate lets the first decision stand'); }
+  finally { fs.unlinkSync(p); }
+  assert.strictEqual(S(app, cmd), 'deny', 'after release the guard decides again');
 });
 it('guard-write: protected, tooling, sibling, symlink, outside, tmp', () => {
   assert.strictEqual(W(app, 'android/app/build.gradle'), 'deny');
@@ -233,7 +296,7 @@ it('unparsable runtime config is never overwritten', () => {
 it('uninstall removes everything namespaced and keeps docs', () => {
   const r = run(app, ['uninstall']); assert.strictEqual(r.status, 0, r.stderr);
   for (const f of ['.fenceline', '.cursor/hooks.json', '.cursor/rules/fenceline-expo-native.mdc', '.claude/commands/fenceline-pr.md', '.codex', '.gemini', '.github/hooks', '.github/instructions']) assert(!fs.existsSync(path.join(app, f)), `${f} removed`);
-  for (const f of ['AGENTS.md', 'CLAUDE.md', 'docs/features-booking.md']) assert(fs.existsSync(path.join(app, f)), `${f} kept`);
+  for (const f of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'docs/features-booking.md']) assert(fs.existsSync(path.join(app, f)), `${f} kept`);
   const gi = fs.readFileSync(path.join(app, '.gitignore'), 'utf8');
   assert(!gi.includes('fenceline') && gi.includes('.env'), 'our gitignore lines removed, user line kept');
 });
@@ -276,6 +339,21 @@ it('react-web preset + migrations module protects prisma', () => {
   assert.strictEqual(JSON.parse(run(nx, ['scan', '--json']).stdout).preset, 'react-web');
   assert.strictEqual(W(nx, 'prisma/migrations/002/migration.sql'), 'deny'); assert.strictEqual(W(nx, 'prisma/schema.prisma'), 'deny');
   assert.strictEqual(S(nx, 'npx prisma migrate reset --force'), 'ask'); assert.strictEqual(S(nx, 'npx prisma db push'), 'ask'); assert.strictEqual(S(nx, 'npx prisma generate'), 'allow');
+});
+
+// ---------------- migrations without a recognised ORM dependency ----------------
+console.log('migrations by path');
+const mig = path.join(tmp, 'migpath');
+write(mig, 'package.json', JSON.stringify({ name: 'mig', scripts: { lint: 'node -e 0' } }));
+write(mig, 'migrations/001_init.sql', 'select 1;'); write(mig, 'src/index.js', '');
+gitInit(mig);
+it('a migrations/ tree is protected even when no ORM dependency is declared', () => {
+  const p = JSON.parse(run(mig, ['scan', '--json']).stdout);
+  assert(p.risks.some((r) => r.id === 'migrations' && r.paths.length), 'scanner reports the zone');
+  assert.strictEqual(run(mig, ['init', '-y', '--runtime', 'claude', '--no-siblings']).status, 0);
+  const cfg = JSON.parse(fs.readFileSync(path.join(mig, '.fenceline/config.json'), 'utf8'));
+  assert(cfg.modules.includes('migrations'), 'module attached from the path');
+  assert.strictEqual(W(mig, 'migrations/002_add_index.sql'), 'deny');
 });
 
 // ---------------- Go workspace: language preset + monorepo layer ----------------
@@ -368,6 +446,15 @@ it('--no-review / --check / --protected-branches / config set are honoured; refr
   assert.notStrictEqual(run(opt, ['config', 'get', 'nope.x']).status, 0);
   assert(run(opt, ['runtimes']).stdout.includes('cursor') && run(opt, ['runtimes']).stdout.includes('detected'));
 });
+it('init -y is deterministic by default: no agent run even when one is installed', () => {
+  assert.strictEqual(run(opt, ['uninstall', '--docs']).status, 0);
+  const r = spawnSync('node', [cli, 'init', '-y', '--runtime', 'cursor', '--no-siblings'], { cwd: opt, encoding: 'utf8', env: { ...process.env, CI: '1', FENCELINE_AGENT: '' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert(!r.stdout.includes('fenceline init — agent:'), `no agent phase by default:\n${r.stdout}`);
+  assert(r.stdout.includes('Deeper setup') || !require('fs').existsSync('/usr/local/bin/claude'), 'offers the paid upgrade explicitly');
+  const cfg = JSON.parse(fs.readFileSync(path.join(opt, '.fenceline/config.json'), 'utf8'));
+  assert.strictEqual(cfg.generatedBy, undefined, 'template mode, not fenceline orchestrator');
+});
 it('interactive wizard reads answers from stdin', () => {
   assert.strictEqual(run(opt, ['uninstall', '--docs']).status, 0);
   // preset: Enter (default) · runtimes: 2 (claude) · profile: 1 (strict) · components: 1,4 (hooks, docs) · siblings: none · base branch: Enter · prefix: bot/
@@ -411,6 +498,13 @@ it('init --agent fake runs evidence → diagnose → enforce → compose → rev
   assert.strictEqual(spawnSync('node', [cli, 'doctor'], { cwd: orc, encoding: 'utf8' }).status, 0);
   const runs = fs.readdirSync(path.join(orc, '.fenceline')).filter((f) => f.startsWith('run-'));
   assert.strictEqual(runs.length, 1);
+});
+it('cited commits are validated, never shell-interpolated', () => {
+  const pwn = path.join(tmp, 'pwned-by-sha');
+  const diag = { project: { name: 'x' }, architecture: { overview: '' }, entities: [], fragileZones: [], protectedPaths: [], checks: [],
+    conventions: [{ rule: 'r', strength: 'universal', evidence: [`$(touch ${pwn})`] }], landmines: [], openQuestions: [], safeTasks: { auto: [], human: [] }, undocumented: [], riskAreas: [], protectedBranches: [], siblingRepos: [] };
+  require('../src/orchestrator/verify').verify(orc, diag);
+  assert(!fs.existsSync(pwn), 'a diagnosis cannot execute shell');
 });
 it('diagnose --agent fake prints the structured diagnosis', () => {
   const r = spawnSync('node', [cli, 'diagnose', '--agent', 'fake', '--depth', 'quick'], { cwd: orc, encoding: 'utf8', env: fakeEnv });

@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-bin/fenceline.js        CLI: init (orchestrator) | task | diagnose | refresh | scan | check | doctor | triage | config | runtimes | presets | skill | uninstall
+bin/fenceline.js        CLI: init | upgrade | task | diagnose | refresh | scan | check | doctor | verify | policy | triage | config | runtimes | presets | plugin | skill | uninstall
 src/orchestrator/
   runners/              drive an agent CLI non-interactively: claude (verified) · cursor · codex · gemini (experimental) · fake (tests)
   evidence.js           deterministic evidence pack (scan + tree + churn + manifests + existing docs) → .fenceline/evidence.{json,md}
@@ -21,7 +21,14 @@ src/
   init.js                 profile + preset → .fenceline/config.json, hooks, rules, commands, managed docs
   render.js               {{var}} rendering + <!-- fenceline:managed --> block merging
   check.js · doctor.js · triage.js · uninstall.js · skill.js
+  verify.js               integrity (sha256 of installed hooks), runtime wiring, fail-closed guards, gates, coverage;
+                          --json / --sarif / --strict / --fix — the CI and audit entry point
+  policy.js               the effective policy as a document, a stable JSON export, and native Claude rules
+  agentsmd.js             agents that read AGENTS.md natively but have no hook API here (docs-only coverage)
   adapters/               cursor.js · claude.js · codex.js · gemini.js · copilot.js — the only place runtime file layouts live
+plugin/                   Claude Code plugin generated from hooks/ + skill/ (hooks/hooks.json, .claude-plugin/plugin.json)
+.claude-plugin/           marketplace.json: `claude plugin marketplace add g0007b1/fenceline`
+action.yml                composite GitHub Action: `uses: g0007b1/fenceline@v0.7.0` runs verify in CI
 presets/
   _base/                  the layer every preset extends: secrets, git safety, scope, docs-sync, testing rules
   <id>/preset.js          data only: denyWrite, denyShell, rules, safe-list entries, hard bans, triage words, doctor samples
@@ -41,6 +48,8 @@ test/run.js               end-to-end tests over throwaway repos (expo + sibling,
 3. Hooks read `.fenceline/config.json` on every call and keep per-session state in `.fenceline/state/<id>.json`; denies and asks go to `.fenceline/audit.log`. No daemon, no cache. An unparsable config denies everything.
 4. `task` writes `.fenceline/state/baseline.json` (which checks already fail on the base and with which error lines) before the agent starts; the stop hook and the post-run check compare against it, so only *new* errors block. The agent never commits: fenceline commits from its working tree and opens the draft PR, so the branch shape is deterministic.
 5. `doctor` runs the real hook scripts with synthetic payloads (preset samples + this repo's siblings and checks) and drives a full session through the stop-hook on a scratch state file.
+6. `verify` answers a different question: not "do the guards behave?" but "is this installation complete, unmodified and fail-closed?" It hashes the installed hooks against the shipped ones, parses every wired runtime config, checks the Claude guards for `onFailure:"block"`, resolves the gate commands against the manifest, and reports experimental coverage honestly. `--fix` restores hooks and runtime configs from `.fenceline/config.json`.
+7. `policy` renders `.fenceline/config.json` as a reviewable document (`show`), a stable `fenceline/policy@1` export (`export --format json`) and native Claude `permissions.deny` rules (`export --format claude`). There is one source of truth; there is no second policy file to drift.
 
 ## Design choices
 
@@ -57,7 +66,7 @@ test/run.js               end-to-end tests over throwaway repos (expo + sibling,
 | --- | --- |
 | add a stack | `presets/<id>/preset.js` (+ `rules/*.mdc`), `choosePreset()` in `src/presets.js`, a detector if the manifest is new |
 | add a risk signal | `RISK_SIGNALS` in `src/risks.js` — deps + path patterns + label |
-| add a runtime | `src/adapters/<id>.js` (`{ id, label, enforces, rulesPath, ruleExt, commandsPath, writeHooksConfig, removeHooksConfig, isWired, convertRule }`) and, if its wire format is new, `hooks/lib/protocol.js` |
+| add a runtime | `src/adapters/<id>.js` (`{ id, label, enforces, rulesPath, ruleExt, commandsPath, writeHooksConfig, removeHooksConfig, isWired, convertRule, postInstallNotes }`) and, if its wire format is new, `hooks/lib/protocol.js`; add a `verify` assertion for the new contract |
 | add a slash command | `templates/commands/fenceline-<name>.md` + `COMMANDS` in `src/init.js` |
 | change a gate | `hooks/ensure-checks.js` — and the state machine diagram in `docs/hooks.md` |
 | teach the shell guard a new verb | `hooks/guard-shell.js` (`WRITE_LAST` / `WRITE_ALL` / `gitCommand` / `rmCommand`) + a `doctor` sample + a test case |

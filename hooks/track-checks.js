@@ -11,6 +11,7 @@ const input = P.readStdin();
 const cmd = P.shellCommand(input) || '';
 if (!cmd) P.done();
 const root = P.realRoot(P.projectRoot(input));
+if (P.pluginState(root) === 'uninitialized') P.done();
 const cfg = S.loadConfig(root);
 if (cfg.corrupt) P.done();
 const session = P.sessionId(input);

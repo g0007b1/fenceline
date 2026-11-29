@@ -40,7 +40,7 @@ function apply(root, diagnosis, opts) {
     const source = globToRegex(g);
     const re = new RegExp(source);
     if (MUST_ALLOW.some((f) => re.test(f))) { skipped.push(g + ' (would deny ' + MUST_ALLOW.find((f) => re.test(f)) + ')'); continue; }
-    denyWrite.push({ source, flags: '', label: p.label || g, reason: p.reason || null, from: 'diagnosis' });
+    denyWrite.push({ source, flags: '', label: p.label || g, reason: p.reason || null, from: 'diagnosis', path: g });
   }
   // Gates must be simple, existing, non-installing commands. The agent's "verified" flag says whether it ran
   // them, which is not what matters; existence in the manifest is. Fall back to the scanner's detection.

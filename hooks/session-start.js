@@ -13,6 +13,7 @@ const runtime = P.detectRuntime(input);
 // Cursor: only the Agent mode runs tools.
 if (input.composer_mode && input.composer_mode !== 'agent') P.done();
 const root = P.realRoot(P.projectRoot(input));
+if (P.pluginState(root) === 'uninitialized') P.done(); // plugin active in a repo that never opted in
 const cfg = S.loadConfig(root);
 const session = P.sessionId(input);
 S.gc(root);

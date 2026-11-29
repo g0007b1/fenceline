@@ -38,7 +38,7 @@ function uninstall(root, { docs = false } = {}) {
     try { if (fs.existsSync(abs) && fs.statSync(abs).isDirectory() && !fs.readdirSync(abs).length) fs.rmdirSync(abs); } catch { /* keep */ }
   }
   if (docs) {
-    for (const f of ['AGENTS.md', 'CLAUDE.md', 'docs/agent-safe-tasks.md', 'docs/README.md']) {
+    for (const f of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'docs/agent-safe-tasks.md', 'docs/README.md']) {
       const abs = path.join(root, f);
       if (!fs.existsSync(abs)) continue;
       const text = fs.readFileSync(abs, 'utf8');

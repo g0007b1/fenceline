@@ -5,7 +5,7 @@
 // Nothing here calls an API. Returns the cleaned diagnosis plus a report of what was demoted or merged.
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { spawnSync } = require('child_process');
 
 const PATH_RE = /([A-Za-z0-9_.@-]+(?:\/[A-Za-z0-9_.@\-[\]()]+)+(?:\.[A-Za-z0-9]+)?)(?::\d+(?:-\d+)?)?/g;
 const SHA_RE = /\b[0-9a-f]{7,40}\b/g;
@@ -26,7 +26,16 @@ function makeChecker(root) {
   try { TOP = new Set(fs.readdirSync(root)); } catch { TOP = null; }
   const seen = new Map();
   const exists = (p) => { if (seen.has(p)) return seen.get(p); const ok = fs.existsSync(path.join(root, p)); seen.set(p, ok); return ok; };
-  const shaOk = (sha) => { const k = 'sha:' + sha; if (seen.has(k)) return seen.get(k); let ok = false; try { execSync(`git cat-file -e ${sha}^{commit}`, { cwd: root, stdio: 'ignore', timeout: 3000 }); ok = true; } catch { ok = false; } seen.set(k, ok); return ok; };
+  const shaOk = (sha) => {
+    const k = 'sha:' + sha; if (seen.has(k)) return seen.get(k);
+    // The agent wrote this string: never let it reach a shell. Hex-only, passed as argv.
+    let ok = false;
+    if (/^[0-9a-f]{7,40}$/i.test(sha)) {
+      const r = spawnSync('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd: root, stdio: 'ignore', timeout: 3000 });
+      ok = r.status === 0;
+    }
+    seen.set(k, ok); return ok;
+  };
   // evidence string → { ok, missing[] } ; ok when at least one cited path or sha exists (or nothing citable was found)
   const evidence = (text) => {
     const ps = pathsIn(text), ss = shasIn(text).filter((s) => !ps.some((p) => p.includes(s)));

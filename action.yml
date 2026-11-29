@@ -1,0 +1,52 @@
+name: 'fenceline verify'
+description: 'Prove a repository is actually protected: hooks installed and unmodified, runtimes wired, guards fail-closed, gates runnable.'
+author: 'Dmitry Izgagin'
+branding:
+  icon: 'shield'
+  color: 'purple'
+
+inputs:
+  path:
+    description: 'Repository path to verify.'
+    required: false
+    default: '.'
+  strict:
+    description: 'Treat warnings (experimental runtimes, missing optional docs) as failures.'
+    required: false
+    default: 'false'
+  sarif_file:
+    description: 'When set, write a SARIF 2.1.0 report to this path for GitHub code scanning.'
+    required: false
+    default: ''
+
+outputs:
+  exit-code:
+    description: '0 = protected, 1 = problems found, 2 = fenceline is not initialised in this repository.'
+    value: ${{ steps.verify.outputs.exit-code }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: verify
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_SARIF: ${{ inputs['sarif_file'] }}
+      run: |
+        set -uo pipefail
+        args=("$INPUT_PATH" --json)
+        if [ "$INPUT_STRICT" = "true" ]; then args+=(--strict); fi
+        node "$GITHUB_ACTION_PATH/bin/fenceline.js" verify "${args[@]}" > "$RUNNER_TEMP/fenceline-verify.json"
+        code=$?
+        cat "$RUNNER_TEMP/fenceline-verify.json"
+        if [ -n "$INPUT_SARIF" ]; then
+          node "$GITHUB_ACTION_PATH/bin/fenceline.js" verify "$INPUT_PATH" --sarif > "$INPUT_SARIF"
+        fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$code" -eq 0 ]; then
+          echo "::notice title=fenceline::Repository protection verified."
+        else
+          echo "::error title=fenceline::Protection problems found (exit $code). See the JSON output above."
+        fi
+        exit "$code"

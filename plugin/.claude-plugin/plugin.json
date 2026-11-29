@@ -1,0 +1,19 @@
+{
+  "name": "fenceline",
+  "version": "0.7.0",
+  "description": "Repository policy for coding agents: hooks that deny protected paths, keep secrets out of context, and run the repo's checks before the agent can finish.",
+  "author": {
+    "name": "Dmitry Izgagin",
+    "url": "https://github.com/g0007b1"
+  },
+  "homepage": "https://github.com/g0007b1/fenceline",
+  "repository": "https://github.com/g0007b1/fenceline",
+  "license": "MIT",
+  "keywords": [
+    "hooks",
+    "guardrails",
+    "agents",
+    "policy",
+    "protected-paths"
+  ]
+}

@@ -22,4 +22,6 @@ You will get an acknowledgement within a few days. Fixes ship as a patch release
 - Guards are **fail-closed** for writes: an edit whose target path cannot be determined is denied.
 - Shell guards match per command **segment** (`&&`, `;`, `|`), after stripping `VAR=x` prefixes, so `true && git push --force` is still caught.
 - The hooks and the config are themselves protected paths.
+- `fenceline verify` checks the **installation**, not only the behaviour: sha256 of every installed hook against the shipped version, every wired script present, and Claude `PreToolUse` guards carrying `onFailure: "block"` so a crashing guard cannot fail open. A tampered hook is a finding (and `verify --fix` restores it).
+- Plugin hooks are inert in repositories that never ran `init`, and fail closed when `.fenceline/` exists but its policy was deleted.
 - The stop-hook is **bounded** (`maxStopAttempts`); a runtime with a broken toolchain releases the agent with an explicit message rather than looping. That is a deliberate availability-over-strictness trade-off — see `docs/adr/`.

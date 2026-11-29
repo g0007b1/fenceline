@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0 — policy you can prove
+
+The release that makes the environment auditable, and stops the tool from ageing silently.
+
+- **`fenceline verify`** — the missing half of `doctor`. Proves the setup instead of exercising samples: sha256 of every installed hook against the shipped version, every configured runtime wired and pointing at existing scripts, Claude `PreToolUse` guards carrying `onFailure:"block"`, gate commands resolving to real package scripts, runtime state ignored by git, and Gemini's context file actually importing AGENTS.md. `--json` for CI, `--sarif` for GitHub code scanning, `--strict` to fail on warnings, `--fix` to restore the shipped hooks and re-wire runtime configs. Exit `2` when the repository was never initialised.
+- **`fenceline policy show | export | check`** — the effective policy as a reviewable document, a stable `fenceline/policy@1` JSON export for auditors, and native Claude `permissions.deny` rules for defense in depth. There is still one source of truth: `.fenceline/config.json`, committed and reviewed like code.
+- **Claude Code plugin + marketplace** — `claude plugin marketplace add g0007b1/fenceline` installs the guard code once, with versioned updates and no settings-file surgery. Plugin hooks are inert in repositories that never ran `init`, and fail closed when a repository has `.fenceline/` but lost its policy. `npx fenceline plugin --install` does both steps.
+- **Free first run** — `init` without `--agent` (and `-y`) is deterministic: scan, policy, docs, hooks, seconds, no API key. The wizard offers it first. `npx fenceline upgrade` runs the installed agent to replace the TODOs with verified facts; the paid diagnosis is an upgrade, not an entry fee.
+- **Contract refresh against November 2026 docs**: Claude Code `onFailure:"block"` (a crashing guard no longer fails open), `.claude/commands` acknowledged as the legacy form of skills, Cursor's native import of Claude hooks plus concurrent-duplicate collapsing, Codex's `/hooks` trust gate surfaced at install, Gemini's non-existent `edit` tool removed and a `GEMINI.md` that imports AGENTS.md written for Gemini targets, and migrations protected from the `migrations/` path even without an ORM dependency.
+- **Hardening**: `task` and the diagnosis verifier no longer build shell strings from task text, branch names or model-written commit ids — every `git`/`gh` call is `spawnSync` with an argv array. `verify` flags hooks modified after install.
+- **GitHub Action** (`uses: g0007b1/fenceline@v0.7.0`) and a release workflow that publishes to npm with provenance.
+- **Breaking**: Node ≥ 20. `fenceline init -y` no longer spends money by default; pass `--agent claude` for the diagnosis. Hook files installed by 0.6.x differ — run `fenceline verify --fix` (or `refresh --only hooks`) after upgrading.
+
+
 ## 0.6.0 — `fenceline task`: the environment does a job
 
 - **`fenceline task "<text>"`** runs one business task through an agent runtime with the guardrails live: deterministic triage (HUMAN tasks are refused before any spend) → branch from the base (`agent/<slug>`) → the agent works with hooks denying protected paths and the stop hook re-running checks → fenceline re-runs the checks itself → commit with the agent's summary → draft PR with "How to test", checks, guardrail statistics (`--no-pr`, `--stay`, `--max-turns`, `--budget`, `--force`, `--allow-dirty`). The agent never commits or pushes.

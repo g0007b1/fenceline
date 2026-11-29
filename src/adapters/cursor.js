@@ -3,6 +3,8 @@
 // Verified against https://cursor.com/docs/hooks (Sept 2026): preToolUse matcher values are
 // Write | Delete (edit tools); "ask" is honoured on beforeShellExecution but not on preToolUse;
 // exit codes for shell commands come from postToolUse (tool_output JSON string), afterShellExecution has only output.
+// Cursor also imports hooks from .claude/settings.json (third-party imports, on by default), so a repo
+// configured for both runtimes invokes the same guard twice; the hook code collapses concurrent duplicates.
 const fs = require('fs');
 const path = require('path');
 
@@ -68,4 +70,6 @@ function isWired(root) {
 
 function convertRule(content) { return content; }
 
-module.exports = { id: 'cursor', hooksFile: '.cursor/hooks.json', convertRule, label: 'Cursor', enforces: true, experimental: false, rulesPath: '.cursor/rules', ruleExt: '.mdc', commandsPath: '.cursor/commands', writeHooksConfig, removeHooksConfig, isWired };
+function postInstallNotes() { return ['Cursor imports .claude/settings.json hooks too; duplicate guard invocations are de-duplicated at runtime. Disable Settings -> Agents -> Third-Party Imports to make .cursor/hooks.json the only source.']; }
+
+module.exports = { id: 'cursor', postInstallNotes, hooksFile: '.cursor/hooks.json', convertRule, label: 'Cursor', enforces: true, experimental: false, rulesPath: '.cursor/rules', ruleExt: '.mdc', commandsPath: '.cursor/commands', writeHooksConfig, removeHooksConfig, isWired };

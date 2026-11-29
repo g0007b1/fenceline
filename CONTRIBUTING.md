@@ -5,8 +5,11 @@ Thanks for looking. The bar for a change here is the same one the tool sets for 
 ## Run the tests
 
 ```bash
-npm test
+npm test                      # end-to-end: every command, every hook payload, every known bypass
+node scripts/build-plugin.js --check   # the plugin must be byte-identical to hooks/ + skill/
 ```
+
+Before opening a PR that changes hooks, adapters, `init` or `verify`, also run `npx fenceline init -y` in a throwaway repo, then `npx fenceline verify --strict` and `npx fenceline doctor`.
 
 `test/run.js` builds throwaway repositories (Expo app with a sibling backend, Python service, Go service, Makefile-only repo), runs every CLI command against them and drives the hooks with synthetic payloads. No framework, no mocks, ~5 seconds.
 
@@ -18,7 +21,8 @@ npm test
 | New risk signal | `RISK_SIGNALS` in `src/risks.js`: dependency names for every ecosystem you can, path patterns, label. |
 | New runtime | `src/adapters/<id>.js`, and `hooks/lib/protocol.js` if the wire format is new. That file is the only place runtime differences are allowed. |
 | New slash command | `templates/commands/fenceline-<name>.md` + the `COMMANDS` list in `src/init.js`. |
-| Hook behaviour | `hooks/*.js`. Keep them dependency-free and fast — they run on every tool call. Update the state machine in `docs/hooks.md`. |
+| Hook behaviour | `hooks/*.js`. Keep them dependency-free and fast — they run on every tool call. Update the state machine in `docs/hooks.md`; run `node scripts/build-plugin.js` so the plugin picks it up. |
+| A vendor contract | `src/adapters/<id>.js` + a `verify` assertion + a `postInstallNotes` reminder when the runtime needs a trust step. |
 
 ## Rules of the house
 
