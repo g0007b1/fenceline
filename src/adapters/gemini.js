@@ -1,7 +1,10 @@
 'use strict';
 // Gemini CLI adapter: hooks in .gemini/settings.json (https://geminicli.com/docs/hooks/), rules as markdown
 // linked from GEMINI.md / AGENTS.md. Tools: write_file, replace (edits), read_file, run_shell_command.
+// There is no tool named `edit`; matchers are regexes, so they are anchored.
 // Output shape: {"decision":"deny","reason"}; exit 2 blocks. No documented "ask" → we deny with a reason.
+// Gemini reads GEMINI.md by default (AGENTS.md only via context.fileName), so init writes an importing
+// GEMINI.md next to AGENTS.md — otherwise the generated docs never reach the model.
 // Status: wired from the published docs, not yet verified against a live session → experimental.
 const fs = require('fs');
 const path = require('path');
@@ -18,8 +21,8 @@ function ourHooks(cfg) {
   const stopTimeout = Math.ceil((cfg.checkTimeoutMs || 180000) / 1000) * (cfg.checks || []).length + 30;
   return {
     SessionStart: [entry(null, 'session-start.js')],
-    BeforeTool: [entry('write_file|replace|edit', 'guard-write.js'), entry('read_file', 'guard-read.js'), entry('run_shell_command', 'guard-shell.js')],
-    AfterTool: [entry('write_file|replace|edit', 'track-edit.js'), entry('run_shell_command', 'track-checks.js')],
+    BeforeTool: [entry('^(write_file|replace)$', 'guard-write.js'), entry('^read_file$', 'guard-read.js'), entry('^run_shell_command$', 'guard-shell.js')],
+    AfterTool: [entry('^(write_file|replace)$', 'track-edit.js'), entry('^run_shell_command$', 'track-checks.js')],
     AfterAgent: [entry(null, 'ensure-checks.js', { timeout: stopTimeout })],
   };
 }
@@ -65,4 +68,6 @@ function isWired(root) {
 
 function convertRule(content) { return content.replace(/^---\n[\s\S]*?\n---\n/, ''); }
 
-module.exports = { id: 'gemini', hooksFile: '.gemini/settings.json', label: 'Gemini CLI', enforces: true, experimental: true, rulesPath: 'docs/agent-rules', ruleExt: '.md', commandsPath: null, writeHooksConfig, removeHooksConfig, isWired, convertRule };
+function postInstallNotes() { return ['Gemini CLI: GEMINI.md imports AGENTS.md. If you customise context.fileName, keep AGENTS.md in the list.']; }
+
+module.exports = { id: 'gemini', postInstallNotes, hooksFile: '.gemini/settings.json', label: 'Gemini CLI', enforces: true, experimental: true, rulesPath: 'docs/agent-rules', ruleExt: '.md', commandsPath: null, writeHooksConfig, removeHooksConfig, isWired, convertRule };

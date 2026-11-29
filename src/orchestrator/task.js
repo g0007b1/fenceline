@@ -4,12 +4,19 @@
 // The agent never commits or pushes; fenceline does, so the branch and PR shape are deterministic.
 const fs = require('fs');
 const path = require('path');
-const { execSync, spawnSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { triage } = require('../triage');
 const R = require('../render');
 
-const sh = (cmd, cwd, opts = {}) => execSync(cmd, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
-const tryS = (cmd, cwd) => { try { return sh(cmd, cwd); } catch { return null; } };
+// Every git/gh call goes through spawnSync with an argument array: task text, branch names and
+// filenames are data, never shell syntax (a CI bot may pass an issue title to `fenceline task`).
+const runCmd = (bin, args, cwd, opts = {}) => spawnSync(bin, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+const git = (args, cwd) => {
+  const r = runCmd('git', args, cwd);
+  if (r.status !== 0) { const e = new Error((r.stderr || '').trim() || `git ${args[0]} failed`); e.status = r.status; throw e; }
+  return (r.stdout || '').trim();
+};
+const tryGit = (args, cwd) => { try { return git(args, cwd); } catch { return null; } };
 
 function slugify(text) {
   const s = text.toLowerCase().replace(/[`'"]/g, '').replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-+|-+$/g, '').split('-').filter(Boolean).slice(0, 6).join('-');
@@ -84,7 +91,7 @@ async function run(root, runner, text, opts = {}) {
 
   // 0. preconditions: a git repo with a clean tracked tree; hooks wired for this runtime
   if (!fs.existsSync(path.join(root, '.git'))) throw new Error('Not a git repository — `fenceline task` needs a branch to work on.');
-  const dirty = tryS('git status --porcelain -uno', root);
+  const dirty = tryGit(['status', '--porcelain', '-uno'], root);
   if (dirty && !opts.allowDirty) throw new Error(`Working tree has uncommitted changes:\n${dirty.split('\n').slice(0, 8).join('\n')}\nCommit or stash them (or pass --allow-dirty).`);
   if (runner.id !== 'fake' && !(cfg.runtimes || []).includes(runner.id)) throw new Error(`Hooks are not configured for ${runner.label} in this repo (runtimes: ${(cfg.runtimes || []).join(', ')}). Run \`fenceline refresh --runtime ${runner.id}\` first.`);
 
@@ -95,17 +102,17 @@ async function run(root, runner, text, opts = {}) {
   if (rep.triage.verdict === 'needs-ac') log('  · triage: no acceptance criteria — the agent will state its assumptions; add Given/When/Then for better results');
 
   // 2. branch
-  const original = tryS('git rev-parse --abbrev-ref HEAD', root) || 'HEAD';
+  const original = tryGit(['rev-parse', '--abbrev-ref', 'HEAD'], root) || 'HEAD';
   rep.base = opts.base || cfg.baseBranch || original;
   const prefix = cfg.branchPrefix || 'agent/';
   let branch = prefix + slugify(text);
-  if (tryS(`git rev-parse --verify --quiet refs/heads/${branch}`, root)) branch += '-' + Date.now().toString(36).slice(-4);
+  if (tryGit(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], root)) branch += '-' + Date.now().toString(36).slice(-4);
   rep.branch = branch;
-  const baseRef = tryS(`git rev-parse --verify --quiet ${rep.base}`, root) ? rep.base : original;
-  sh(`git checkout -q -b ${branch} ${baseRef}`, root);
+  const baseRef = tryGit(['rev-parse', '--verify', '--quiet', rep.base], root) ? rep.base : original;
+  git(['checkout', '-q', '-b', branch, baseRef], root);
   log(`  branch: ${branch} (from ${baseRef})`);
 
-  const restore = () => { try { sh(`git checkout -q ${original}`, root); } catch { /* leave as is */ } };
+  const restore = () => { try { git(['checkout', '-q', original], root); } catch { /* leave as is */ } };
   try {
     // 3. the agent works with the hooks live (no disableAllHooks here — this is the real environment)
     const checks = (cfg.checks || []);
@@ -138,10 +145,10 @@ async function run(root, runner, text, opts = {}) {
     log(`  ${r.ok ? '✓' : '✖'} agent finished — ${rep.turns} turns, $${rep.costUsd.toFixed(2)}${rep.limited ? ' (cap reached)' : ''}; hooks: ${rep.hooks.denied.length} denied, ${rep.hooks.asked.length} would-ask, stop hook intervened ${rep.hooks.stopBlocks}×`);
 
     // 4. what changed?
-    let porcelain = ''; try { porcelain = execSync('git status --porcelain', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { porcelain = ''; }
+    const porcelain = tryGit(['status', '--porcelain'], root) || '';
     const changed = porcelain.split('\n').filter(Boolean).map((l) => l.replace(/^.{2} /, '').replace(/^.* -> /, '')).filter((p) => !/^\.fenceline\/(state|logs|audit)/.test(p));
     rep.filesChanged = changed;
-    if (!changed.length) { log('  · the agent changed nothing — no commit, no PR'); rep.ok = false; restore(); tryS(`git branch -D ${branch}`, root); rep.branch = null; return rep; }
+    if (!changed.length) { log('  · the agent changed nothing — no commit, no PR'); rep.ok = false; restore(); tryGit(['branch', '-D', branch], root); rep.branch = null; return rep; }
     log(`  changed: ${changed.slice(0, 6).join(', ')}${changed.length > 6 ? ` +${changed.length - 6}` : ''}`);
 
     // 5. checks, re-run by code (the agent's word is not the gate)
@@ -149,25 +156,27 @@ async function run(root, runner, text, opts = {}) {
     const green = rep.checks.every((c) => c.passed);
 
     // 6. commit (tracked + new files; never .fenceline runtime state)
-    sh('git add -A', root);
-    tryS('git reset -q -- .fenceline/state .fenceline/logs .fenceline/audit.log', root);
+    git(['add', '-A'], root);
+    tryGit(['reset', '-q', '--', '.fenceline/state', '.fenceline/logs', '.fenceline/audit.log'], root);
     const title = `${green ? '' : 'WIP: '}${text.length > 60 ? text.slice(0, 57) + '…' : text}`;
     const msg = `${title}\n\n${(rep.result.summary || '').trim()}\n\nAgent: ${runner.label}${opts.model ? ' / ' + opts.model : ''}; triage: ${rep.triage.verdict}; checks: ${rep.checks.length ? rep.checks.map((c) => `${c.id}=${c.preExisting ? 'pre-existing-failure' : c.passed ? 'pass' : 'FAIL'}`).join(', ') : 'none'}\nCo-Authored-By: fenceline task <noreply@fenceline.dev>`;
     fs.writeFileSync(path.join(root, '.fenceline', 'task-commit-msg.txt'), msg);
-    sh('git commit -q -F .fenceline/task-commit-msg.txt', root);
+    git(['commit', '-q', '-F', '.fenceline/task-commit-msg.txt'], root);
     fs.unlinkSync(path.join(root, '.fenceline', 'task-commit-msg.txt'));
-    rep.commit = tryS('git rev-parse --short HEAD', root);
+    rep.commit = tryGit(['rev-parse', '--short', 'HEAD'], root);
     log(`  ✓ committed ${rep.commit} on ${branch}${green ? '' : ' (WIP — checks failing)'}`);
 
     // 7. draft PR when there is a remote and gh; otherwise leave the branch
-    const remote = tryS('git remote get-url origin', root);
-    const hasGh = !!tryS('gh --version', root);
+    const remote = tryGit(['remote', 'get-url', 'origin'], root);
+    const hasGh = runCmd('gh', ['--version'], root).status === 0;
     if (opts.pr !== false && remote && hasGh && runner.id !== 'fake') {
       try {
-        sh(`git push -q -u origin ${branch}`, root);
+        git(['push', '-q', '-u', 'origin', branch], root);
         const body = prBody(rep);
         fs.writeFileSync(path.join(root, '.fenceline', 'task-pr-body.md'), body);
-        const url = sh(`gh pr create --draft --base ${rep.base.replace(/^origin\//, '')} --head ${branch} --title ${JSON.stringify(title)} --body-file .fenceline/task-pr-body.md`, root);
+        const gh = runCmd('gh', ['pr', 'create', '--draft', '--base', rep.base.replace(/^origin\//, ''), '--head', branch, '--title', title, '--body-file', '.fenceline/task-pr-body.md'], root);
+        if (gh.status !== 0) throw new Error((gh.stderr || '').trim() || 'gh pr create failed');
+        const url = (gh.stdout || '').trim();
         fs.unlinkSync(path.join(root, '.fenceline', 'task-pr-body.md'));
         rep.pr = url.split('\n').pop();
         log(`  ✓ draft PR: ${rep.pr}`);

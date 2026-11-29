@@ -1,0 +1,15 @@
+{
+  "name": "fenceline",
+  "owner": {
+    "name": "Dmitry Izgagin",
+    "url": "https://github.com/g0007b1"
+  },
+  "plugins": [
+    {
+      "name": "fenceline",
+      "source": "./plugin",
+      "description": "Repository policy for coding agents: hooks that deny protected paths, keep secrets out of context, and run the repo's checks before the agent can finish.",
+      "version": "0.7.0"
+    }
+  ]
+}

@@ -34,3 +34,17 @@ Hooks run on every tool call, so they have to start in milliseconds and must nev
 ## What this is not
 
 Not a readiness score. Not a rules marketplace. Not a sandbox — a determined agent with shell access can still do harm that no regex catches, which is why the safe-list and human review remain part of the design. The hooks remove the *accidental* failures, which in practice were nearly all of them.
+
+## Why proof, now
+
+The first version of this tool answered "how do I make a repository safe for one agent". The
+repository now has to survive four agents, a plugin that updates independently, and a reviewer who
+was not there when it was installed. "Trust the setup" does not scale: the guards are files, the
+files can be stale, and the agent that edits the repository can also edit its guards.
+
+So the second half of the tool is not more enforcement — it is `fenceline verify`: hash every
+installed hook against the version that shipped it, parse every runtime config, assert the contract
+properties that keep a guard fail-closed (`onFailure: "block"`), check that the gate commands resolve
+to real scripts, and say which runtimes are experimental instead of implying they are proven. The
+same command runs in CI and emits SARIF. A rule an agent can forget is not a rule; a guardrail nobody
+can verify is not a guardrail either.

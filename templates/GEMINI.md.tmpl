@@ -1,0 +1,18 @@
+# GEMINI.md — context for Gemini CLI
+
+<!-- fenceline:managed:begin -->
+@./AGENTS.md
+
+The operating rules for agents in this repository live in **AGENTS.md** (imported above).
+Product context and how to phrase tasks: **CLAUDE.md**. Code conventions: **{{rulesPath}}/**. What agents may ship alone: **docs/agent-safe-tasks.md**.
+
+## Before finishing any task (enforced by the stop-hook)
+
+```bash
+{{checkCommands}}
+```
+
+Do not consider a task done until these pass.
+<!-- fenceline:managed:end -->
+
+<!-- Anything below this line is yours; `fenceline refresh` will not touch it. -->

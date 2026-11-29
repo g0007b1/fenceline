@@ -22,6 +22,50 @@ function readStdin() {
   try { const raw = fs.readFileSync(0, 'utf8'); return raw.trim() ? JSON.parse(raw) : {}; } catch { return {}; }
 }
 
+// Plugin mode: the same hook code runs in every repository the user opens, so it must do nothing
+// until the repository has been initialised (`.fenceline/config.json`). Hooks installed by
+// `fenceline init` do not pass --plugin and stay fail-closed when the config disappears.
+function pluginMode() { return process.argv.includes('--plugin') || process.env.FENCELINE_PLUGIN === '1'; }
+function initialized(root) { return fs.existsSync(path.join(root, '.fenceline', 'config.json')); }
+// installed: behave as a repo hook · uninitialized: this repo never opted in, do nothing ·
+// tampered: the repo opted in but the policy is gone, fail closed rather than silently stop guarding.
+function pluginState(root) {
+  if (!pluginMode()) return 'installed';
+  if (initialized(root)) return 'installed';
+  return fs.existsSync(path.join(root, '.fenceline')) ? 'tampered' : 'uninitialized';
+}
+
+// Two hook sources can point at the same guard: Cursor imports `.claude/settings.json` natively
+// while `.cursor/hooks.json` lists the same script. Concurrent invocations of the same guard for
+// the same target are collapsed: the first one decides, the duplicate lets the action through
+// (a deny already happened, an allow is an allow). The lock is released on exit, so sequential
+// tool calls — even with identical input — are never suppressed.
+function acquire(root, key, staleMs = 10000) {
+  // Returns true when this process now owns the key, false when a concurrent invocation does.
+  // Filesystem trouble is not a reason to skip a guard: on any unexpected error we let it run.
+  let dir;
+  try {
+    dir = path.join(root, '.fenceline', 'state', 'locks');
+    fs.mkdirSync(dir, { recursive: true });
+  } catch { return true; }
+  const h = require('crypto').createHash('sha1').update(String(key)).digest('hex').slice(0, 20);
+  const p = path.join(dir, h);
+  const open = () => fs.openSync(p, 'wx');
+  let fd;
+  try { fd = open(); } catch {
+    try {
+      if (Date.now() - fs.statSync(p).mtimeMs > staleMs) { fs.unlinkSync(p); fd = open(); }
+    } catch { /* the other process released it between stat and open, or it is still fresh */ }
+  }
+  if (fd === undefined) {
+    // Either a live duplicate or a race we lost; check once more whether the file vanished.
+    try { fs.statSync(p); return false; } catch { return true; }
+  }
+  try { fs.writeSync(fd, String(process.pid)); fs.closeSync(fd); } catch { /* best effort */ }
+  process.on('exit', () => { try { fs.unlinkSync(p); } catch { /* already gone */ } });
+  return true;
+}
+
 const RUNTIMES = ['cursor', 'claude', 'codex', 'gemini', 'copilot'];
 function detectRuntime(input) {
   const explicit = (argFlag('runtime') || process.env.FENCELINE_RUNTIME || '').toLowerCase();
@@ -225,6 +269,7 @@ function done() { process.exit(0); }
 
 module.exports = {
   RUNTIMES, readStdin, detectRuntime, projectRoot, findRoot, sessionId,
+  pluginMode, initialized, pluginState, acquire,
   toolName, toolInput, editedPath, editedPaths, readPath, shellCommand, patchPaths,
   isEditTool, isShellTool, isReadTool, relativeToRoot, realResolve, realRoot, isInsideTmp,
   audit, deny, ask, allow, followup, context, done,

@@ -1,20 +1,23 @@
 <h1 align="center">fenceline</h1>
 
-<p align="center"><strong>Agents that read your codebase and build the environment other agents need — then hooks that make it stick.</strong><br>
-One command. Your agent runtime does the diagnosis; fenceline turns what it learned into an operating manual, rules, domain docs, a safe-list and runtime-enforced guards that are specific to <em>your</em> repository. Then <code>fenceline task</code> hands an agent a business task inside that environment and brings back a draft PR.</p>
+<p align="center"><strong>Runtime policy for coding agents — and proof that it holds.</strong><br>
+One free command makes a repository a place where agents cannot edit protected paths, read secrets, push to main, or finish with red checks. <code>fenceline verify</code> proves the setup is installed, unmodified and fail-closed across every runtime. <code>fenceline policy</code> shows what is enforced and exports it natively.</p>
+
+<p align="center"><img src="assets/demo-static.png" alt="fenceline init and doctor in a terminal" width="760"></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/fenceline"><img alt="npm" src="https://img.shields.io/npm/v/fenceline?color=cb3837&label=npm"></a>
+  <a href="https://www.npmjs.com/package/fenceline"><img alt="downloads" src="https://img.shields.io/npm/dm/fenceline?color=cb3837"></a>
   <a href="https://github.com/g0007b1/fenceline/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/g0007b1/fenceline/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white">
+  <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A520-339933?logo=node.js&logoColor=white">
   <img alt="dependencies" src="https://img.shields.io/badge/dependencies-0-success">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-<p align="center"><code>npx fenceline init</code> &nbsp;·&nbsp; <code>npx fenceline task "…"</code></p>
+<p align="center"><code>npx fenceline init</code> &nbsp;·&nbsp; <code>npx fenceline verify</code> &nbsp;·&nbsp; <code>npx fenceline policy</code></p>
 
 <p align="center">
-  Drives: <b>Claude Code</b> · Cursor CLI · Codex · Gemini CLI &nbsp;|&nbsp; Configures: <b>Cursor</b> · <b>Claude Code</b> · Codex · Gemini · Copilot &nbsp;|&nbsp; Node · Python · Go · Rust · anything
+  Enforces in: <b>Claude Code</b> · Cursor · Codex · Gemini CLI · Copilot &nbsp;|&nbsp; Writes docs every agent reads: <b>AGENTS.md</b> (+20 agents) &nbsp;|&nbsp; Node · Python · Go · Rust · anything
 </p>
 
 ## Why
@@ -26,17 +29,39 @@ Two things actually work, and fenceline does both:
 1. **Let an agent do the diagnosis.** It reads the code, the tests and the git history, and writes down what is true of this repository: the vocabulary, the conventions the code really follows, the zones where fixes keep landing and the invariants those fixes protect, the commands that gate a change, the paths nobody should touch alone. Every claim with a file, a symbol or a commit behind it. A second agent with a fresh context then tries to disprove it.
 2. **Enforce in the runtime, not in the prompt.** What the diagnosis marks as protected becomes a hook that returns *deny*. The checks it found become a stop hook that runs them itself and returns *not yet*. A rule an agent can forget is not a rule.
 
-## What happens when you run it
+## Install in under a minute — free
 
 ```console
 $ npx fenceline init
+$ npx fenceline verify
+$ npx fenceline doctor
+```
+
+`init` without an agent is deterministic: it scans the stack, writes the policy, the docs, the rules and the hooks in a couple of seconds, with no API key and no network. The judgement parts are left as explicit `TODO(fenceline)` markers. When you want them filled from the code, run `npx fenceline upgrade` — the agent diagnosis is the optional, paid part, not the entry fee.
+
+Prefer versioned guard code over files copied into every repository? Install the plugin once:
+
+```console
+$ claude plugin marketplace add g0007b1/fenceline
+$ claude plugin install fenceline@fenceline
+```
+
+The plugin hooks are inert in repositories that never ran `init`, and read `.fenceline/config.json` where it has. Updates arrive with the plugin instead of a `refresh`. Repo-local hooks remain the default for Cursor, Codex, Gemini and Copilot.
+
+## What happens when you run it
+
+With an agent (`--agent claude`), the run looks like this. Without one, the evidence → enforce part runs and the docs keep their TODOs.
+
+```console
+$ npx fenceline init --agent claude
 
 fenceline — Next.js, TypeScript, TanStack Query, Prisma, Vitest, ESLint, npm
   checks: npm run lint && npm run type-check   risk zones: 4   fragile zones: 1
 
-Which agent runtime should diagnose this repository?
-  1) Claude Code (2.1.247)   agents read the code and write the environment   (default)
-  2) No agent — template mode
+How should this repository be set up?
+  1) Deterministic — free, seconds   scan + presets + templates + enforced hooks   (default)
+  2) Claude Code (2.1.3xx)           the agent reads the code and writes a repo-specific environment
+> 2
 
 How deep?
   1) Quick      one agent reads the repo · ~$1–3 · a few minutes
@@ -82,9 +107,9 @@ What you get is not a template. From the run above (a deliberately hollow demo r
 
 and `CLAUDE.md` opens with "the stack below is declared by manifest, not implemented — grep finds zero `import` statements across `src/`", then lists the nouns with a "do not say" column. The critic then tries to disprove every line, and the hooks deny exactly the paths the diagnosis named.
 
-## Then give it a job
+## Then give it a job (experimental)
 
-The environment exists so that a business task can be handed to an agent and come back as a reviewable PR. `fenceline task` does exactly that, with the guardrails live:
+The environment exists so that a business task can be handed to an agent and come back as a reviewable PR. `fenceline task` does exactly that, with the guardrails live. It is the most opinionated, least portable part of the tool — vendors now ship their own cloud agents — so treat it as a reference implementation of the environment, not the reason to adopt it:
 
 ```
 $ npx fenceline task "Implement the missing useCourts() hook referenced in src/components/CourtList/CourtList.tsx
@@ -146,11 +171,11 @@ flowchart LR
 | enforce | code | The agent decided *what*; code decides *how*. Protected globs → deny patterns; verified checks → stop-hook gates; branches, siblings, secrets; hook configs for each target runtime. |
 | compose | agent | Writes the files from the diagnosis, to a quality bar: every claim cites evidence, no sentence that would be true of any project, numbers over adjectives, managed markers so `refresh` never clobbers your edits. |
 | review | fresh agent | Reads each file and tries to disprove it against the code: unsupported → removed, contradicted → corrected, generic → deleted, unknown → "open questions". |
-| prove | code + runtime | `doctor` runs every guard against samples and bypass regressions; then a canary task runs through the real runtime with hooks live and must be denied on `.env` and stopped by the stop hook. |
+| prove | code + runtime | `doctor` runs every guard against samples and bypass regressions; a canary task runs through the real runtime with hooks live and must be denied on `.env` and stopped by the stop hook; `verify` then proves the installed files, wiring and fail-closed contract. |
 
 ## What the hooks enforce
 
-Seven dependency-free scripts, installed into `.fenceline/hooks/` and registered with each runtime. You never run them; the runtime calls them.
+Seven dependency-free scripts, installed into `.fenceline/hooks/` (or shipped once as a Claude Code plugin) and registered with each runtime. You never run them; the runtime calls them.
 
 | | |
 | --- | --- |
@@ -160,32 +185,83 @@ Seven dependency-free scripts, installed into `.fenceline/hooks/` and registered
 | **Stop** | Runs the checks itself for anything not honestly green (`\|\| true` does not count), then asks for a self-review of the changed files and a "How to test" section, then a docs sync when dependencies / env / CI changed. Bounded. Per-session state; compaction does not wipe it. |
 | **Audit** | Every deny / ask appended to `.fenceline/audit.log`. |
 
-`npx fenceline doctor` proves all of it in about a second, without an agent.
+`npx fenceline verify` proves the installation is intact and fail-closed; `npx fenceline doctor` exercises every guard against samples and bypass regressions, in about a second, without an agent.
+
+## Proof, not vibes
+
+A guardrail you cannot inspect is a rumour. `fenceline verify` is the command for CI, for a reviewer, and for the auditor who asks "is this repository actually protected?":
+
+```console
+$ npx fenceline verify
+
+  ok    config              version 3, profile balanced, 2 runtime(s)
+  ok    hooks-integrity     11 hook files, hashes match v0.7.0
+  ok    runtime-wiring      2/2 runtime(s) wired: claude, cursor
+  ok    claude-fail-closed  PreToolUse guards are fail-closed (onFailure:"block")
+  ok    gates               2 gate(s): lint, typeCheck
+  ok    gitignore           runtime state is ignored
+  ok    gemini-context      GEMINI.md exists and imports AGENTS.md
+  warn  coverage            experimental (docs-tested, not live-verified): codex
+
+All checks passed (1 warning).
+```
+
+It answers the questions `doctor` does not: are the installed hooks the ones this version shipped (hashes, not hopes), does every configured runtime point at files that exist, do the Claude guards carry `onFailure: "block"` so a crashing guard cannot fail open, do the gate commands resolve to real scripts, and does the runtime actually read the docs that were written. `--json` for machines, `--sarif` for GitHub code scanning, `--strict` to make warnings fail, `--fix` to restore the shipped hooks and re-wire the configs.
+
+As a GitHub Action:
+
+```yaml
+- uses: actions/checkout@v7
+- uses: g0007b1/fenceline@v0.7.0
+  with:
+    strict: true
+    sarif_file: fenceline.sarif
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: fenceline.sarif
+```
+
+`fenceline policy show` prints the same policy as a reviewable document; `policy export --format claude` emits native `permissions.deny` rules for defense in depth; `policy check` is `verify` under the policy framing.
 
 ## Runtimes
 
 | Runtime | Can **drive** the diagnosis | Gets **configured** (hooks · rules · commands) | Status |
 | --- | --- | --- | --- |
-| Claude Code | `claude -p` with JSON-schema output, path-scoped tool permissions, parallel agents | `.claude/settings.json` · `.claude/rules/*.md` · `.claude/commands/` | verified |
-| Cursor | `agent -p --force --trust` | `.cursor/hooks.json` · `.cursor/rules/*.mdc` · `.cursor/commands/` | configure: verified · drive: experimental |
+| Claude Code | `claude -p` with JSON-schema output, path-scoped tool permissions, parallel agents | `.claude/settings.json` · `.claude/rules/*.md` · `.claude/commands/` · plugin marketplace | verified |
+| Cursor | `agent -p --force --trust` | `.cursor/hooks.json` · `.cursor/rules/*.mdc` · `.cursor/commands/` | configure: docs-tested · drive: experimental |
 | Codex CLI | `codex exec --json --output-schema` | `.codex/hooks.json` · `docs/agent-rules/` | experimental |
 | Gemini CLI | `gemini -p --approval-mode yolo` | `.gemini/settings.json` · `docs/agent-rules/` | experimental |
 | GitHub Copilot | — | `.github/hooks/` · `.github/instructions/` | experimental |
 
 *Experimental* = wired from the vendor's published docs and unit-tested against those payload shapes, not yet verified in a live session. Only detected runtimes are pre-selected; nothing is written for a runtime you did not pick.
 
+Beyond the five runtimes with a hook API, the generated `AGENTS.md` is read natively by **Amp, opencode, Windsurf, Zed, Warp, JetBrains Junie, Devin, Factory, Jules, Aider, goose, Roo Code, Kilo Code, Augment Code, Ona and VS Code**. For those, the rules are enforced by convention, not hooks — `fenceline runtimes` says so explicitly. The specification is stewarded by the Agentic AI Foundation under the Linux Foundation ([agents.md](https://agents.md)).
+
+### The plugin (Claude Code, first)
+
+`claude plugin marketplace add g0007b1/fenceline` + `claude plugin install fenceline@fenceline` installs the same guard code once, with versioned updates, and no per-repository `settings.json` surgery. Plugin hooks are inert until a repository runs `fenceline init`. Cursor already imports `.claude/settings.json` hooks natively; fenceline's hooks collapse concurrent duplicate invocations, so configuring both runtimes does not run the checks twice.
+
 ## Commands
 
 ```
-fenceline init      [dir] [options]      Wizard → agents diagnose the repo → environment written, enforced, proven.
-fenceline task      "<task>" [options]   triage → branch → agent works with hooks live → checks re-run → commit → draft PR.
-                                         --no-pr · --stay · --max-turns 80 · --budget 6 · --force (override HUMAN) · --allow-dirty
-fenceline diagnose  [dir] [--json]       Only the diagnosis. Prints entities, conventions, fragile zones, landmines, open questions.
-fenceline refresh   [dir] [options]      Re-run with last time's answers; managed blocks updated, your text kept.
-fenceline doctor    [dir]                Prove every guard against samples and bypass regressions; simulate a session.
+fenceline init      [dir] [options]      Scan → policy → docs → hooks. Free and deterministic by default;
+                                         --agent claude adds the diagnosis, compose, critic and canary.
+fenceline upgrade   [dir]                Re-run with an installed agent to replace the TODOs with verified facts.
+fenceline verify    [dir] [--json|--sarif] [--strict] [--fix]
+                                         Proof: hook hashes, runtime wiring, fail-closed guards, real gates, Gemini context.
+                                         --fix reinstalls the shipped hooks and re-wires the runtime configs.
+fenceline policy    show | export [--format json|claude] | check
+                                         The effective policy as a reviewable document, or native Claude rules.
+fenceline doctor    [dir]                Exercise every guard against samples and bypass regressions; simulate a session.
 fenceline check     [dir]                Hooks wired? Checks runnable? Docs present?
+fenceline task      "<task>" [options]   Experimental: triage → branch → agent with hooks live → checks → commit → draft PR.
+                                         --no-pr · --stay · --max-turns 80 · --budget 6 · --force · --allow-dirty
+fenceline diagnose  [dir] [--json]       Only the agent diagnosis.
+fenceline refresh   [dir] [options]      Re-run with last time's answers; managed blocks updated, your text kept.
 fenceline triage    "<task>"             auto / needs-ac / human from this repo's own risk zones — for bots and CI.
 fenceline config    get|set <key> [v]    Change any knob; hooks read it on the next call.
+fenceline plugin    [--install]          Install the Claude Code plugin (versioned hooks, no files copied).
+fenceline skill     [dir]                Copy the skill that teaches an agent to finish the setup.
 fenceline runtimes | presets             What is installed / detected here.
 fenceline uninstall [dir] [--docs]       Exact inverse.
 ```
@@ -194,7 +270,7 @@ Options that matter: `--agent claude|cursor|codex|gemini|none` (who diagnoses; `
 
 ## Who pays, and how to log in
 
-fenceline has no key, no account and no server. It drives the agent CLI that is already installed on your machine, with that CLI's login — so you pay your provider the way you already do:
+The deterministic setup is free: no key, no account, no server, no network. Only the optional agent diagnosis drives the CLI already installed on your machine, with that CLI's login — so you pay your provider the way you already do:
 
 | You run the diagnosis with | Log in once | What a run costs you |
 | --- | --- | --- |
@@ -215,15 +291,16 @@ Diagnosis agents get read-only tools. The compose agent may write only the envir
 - The diagnosis is as good as the agent's reading; the critic pass catches unsupported claims but not everything. Treat the "open questions" list as real questions.
 - The shell guard parses commands; it does not sandbox them. Human review stays part of the design for payments, auth, data and releases — those are conventions, deliberately.
 - Cursor / Codex / Gemini drivers and the Codex / Gemini / Copilot hook adapters are experimental (see above).
-- Node ≥ 18 is required in every repo, because the hooks are Node scripts.
+- Node ≥ 20 is required in every repo, because the hooks are Node scripts.
+- The plugin is Claude-first; the other runtimes get copied hooks. Cursor can import Claude hooks natively, which is why duplicates are collapsed at runtime rather than at install time.
 
 ## Design decisions
 
-ADRs in [`docs/adr/`](docs/adr/): [enforce in the runtime, not in the prompt](docs/adr/0001-enforce-in-runtime-not-prompt.md) · [fail closed for writes, bounded for stops](docs/adr/0002-fail-closed-writes-bounded-stops.md) · [one hook implementation, adapters per runtime](docs/adr/0003-one-hook-implementation-many-runtimes.md) · [zero dependencies](docs/adr/0004-zero-dependencies.md) · [deterministic triage](docs/adr/0005-deterministic-triage.md) · [managed blocks](docs/adr/0006-managed-blocks-and-namespacing.md) · [agents decide what, code enforces how](docs/adr/0007-agents-decide-code-enforces.md).
+ADRs in [`docs/adr/`](docs/adr/): [enforce in the runtime, not in the prompt](docs/adr/0001-enforce-in-runtime-not-prompt.md) · [fail closed for writes, bounded for stops](docs/adr/0002-fail-closed-writes-bounded-stops.md) · [one hook implementation, adapters per runtime](docs/adr/0003-one-hook-implementation-many-runtimes.md) · [zero dependencies](docs/adr/0004-zero-dependencies.md) · [deterministic triage](docs/adr/0005-deterministic-triage.md) · [managed blocks](docs/adr/0006-managed-blocks-and-namespacing.md) · [agents decide what, code enforces how](docs/adr/0007-agents-decide-code-enforces.md) · [verify the installation, not only the behaviour](docs/adr/0008-verify-the-installation.md).
 
 ## How it is tested
 
-`npm test` builds throwaway repositories for several stacks, runs every command, drives the hook scripts with the payloads each runtime sends, and runs the whole pipeline with a fake agent runner whose fixtures stand in for the diagnosis and the composed files — so the contract between agent decisions and enforcement (a path the diagnosis protects is denied by the hook) is tested without an API key. Every guard bypass found in review is a regression case. CI: Linux, macOS, Windows × Node 18 / 20 / 22, then the tool installed into its own repo.
+`npm test` builds throwaway repositories for several stacks, runs every command, drives the hook scripts with the payloads each runtime sends, and runs the whole pipeline with a fake agent runner whose fixtures stand in for the diagnosis and the composed files — so the contract between agent decisions and enforcement (a path the diagnosis protects is denied by the hook) is tested without an API key. Every guard bypass found in review is a regression case. `verify` is itself tested against tampered hooks and fail-open settings. CI: Linux, macOS, Windows × Node 20 / 22 / 24, then the tool installed into its own repo, `verify` run against it, and the plugin checked for drift from the hook sources.
 
 ## Where this comes from
 

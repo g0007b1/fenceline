@@ -9,6 +9,7 @@ const { toRegExps, codeFileRegExp } = require('./lib/patterns');
 const input = P.readStdin();
 if (!P.isEditTool(input)) P.done();
 const root = P.realRoot(P.projectRoot(input));
+if (P.pluginState(root) === 'uninitialized') P.done();
 const cfg = S.loadConfig(root);
 if (cfg.corrupt) P.done();
 const session = P.sessionId(input);

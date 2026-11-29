@@ -16,7 +16,7 @@ const COMMANDS = ['fenceline-review', 'fenceline-pr', 'fenceline-handoff', 'fenc
 const GITIGNORE = ['.fenceline/state/', '.fenceline/state.json', '.fenceline/profile.json', '.fenceline/audit.log', '.fenceline/logs/', '.fenceline/evidence.json', '.fenceline/evidence.md', '.fenceline/run-*.json', '.fenceline/tasks/', '.env', '.env.*', '!.env.example', '!.env.sample'];
 
 const serialize = (re) => ({ source: re.source, flags: re.flags });
-const serializePath = (x) => ({ source: x.re.source, flags: x.re.flags, label: x.label || null });
+const serializePath = (x) => ({ source: x.re.source, flags: x.re.flags, label: x.label || null, ...(x.path ? { path: x.path } : {}) });
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function buildConfig(profile, preset, opts) {
@@ -226,6 +226,7 @@ function run(root, opts) {
   if (has('docs')) {
     rec('AGENTS.md', R.writeManaged(path.join(root, 'AGENTS.md'), R.render(R.loadTemplate('AGENTS.md.tmpl'), vars), { force: opts.force, dry }));
     rec('CLAUDE.md', R.writeManaged(path.join(root, 'CLAUDE.md'), R.render(R.loadTemplate('CLAUDE.md.tmpl'), vars), { force: opts.force, dry }));
+    if (runtimes.includes('gemini')) rec('GEMINI.md', R.writeManaged(path.join(root, 'GEMINI.md'), R.render(R.loadTemplate('GEMINI.md.tmpl'), vars), { force: opts.force, dry }));
     rec('docs/agent-safe-tasks.md', R.writeManaged(path.join(root, 'docs', 'agent-safe-tasks.md'), R.render(R.loadTemplate('agent-safe-tasks.md.tmpl'), vars), { force: opts.force, dry }));
     rec('docs/README.md', R.writeManaged(path.join(root, 'docs', 'README.md'), R.render(R.loadTemplate('docs-README.md.tmpl'), vars), { force: opts.force, dry }));
   }

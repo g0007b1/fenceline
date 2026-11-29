@@ -15,6 +15,13 @@ const input = P.readStdin();
 const runtime = P.detectRuntime(input);
 const root = P.realRoot(P.projectRoot(input));
 const cfg = S.loadConfig(root);
+if (P.pluginState(root) === 'uninitialized') P.done();
+if (P.pluginState(root) === 'tampered') P.followup(runtime, 'fenceline: this repository has .fenceline/ but no config.json — restore it (git checkout -- .fenceline/config.json) before finishing.');
+// Two hook sources may both fire on stop (Cursor imports .claude/settings.json natively, and the
+// plugin can be installed next to repo-local hooks). Only one of them may run the checks.
+const lockTtl = Math.max(60000, ((cfg.checkTimeoutMs || 180000) * Math.max(1, (cfg.checks || []).length)) + 60000);
+if (!P.acquire(root, 'stop:' + root, lockTtl)) P.done();
+
 const session = P.sessionId(input);
 if (cfg.corrupt) P.followup(runtime, `fenceline: ${cfg.corruptReason}. Restore .fenceline/config.json (git checkout -- .fenceline/config.json) before finishing.`);
 if (input.status && input.status !== 'completed') P.done(); // Cursor: aborted / errored turns are not "done"

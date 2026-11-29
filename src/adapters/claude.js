@@ -8,6 +8,13 @@ const fs = require('fs');
 const path = require('path');
 
 const OURS = '.fenceline/hooks/';
+
+// Defense in depth: these paths are also denied by the PreToolUse hooks, but Claude's native
+// permission rules hold for tools a hook never sees (and in bypass-permissions mode). Only literal
+// paths are written here — arbitrary policy regexes cannot be translated without guessing.
+const NATIVE_EDIT = ['.env', '.envrc', '.fenceline/**', '.claude/settings.json', '.claude/settings.local.json', '.cursor/hooks.json', '.codex/hooks.json', '.gemini/settings.json', '.github/hooks/**'];
+const NATIVE_READ = ['.env', '.envrc', '.fenceline/**'];
+const nativeRules = () => [...NATIVE_EDIT.map((p) => `Edit(/${p})`), ...NATIVE_READ.map((p) => `Read(/${p})`)];
 function hookCmd(script) { return `node "$CLAUDE_PROJECT_DIR/.fenceline/hooks/${script}" --runtime claude`; }
 function entry(matcher, script, extra) {
   const e = { hooks: [{ type: 'command', command: hookCmd(script), ...(extra || {}) }] };
@@ -17,9 +24,13 @@ function entry(matcher, script, extra) {
 
 function ourHooks(cfg) {
   const stopTimeout = Math.ceil((cfg.checkTimeoutMs || 180000) / 1000) * (cfg.checks || []).length + 30;
+  // onFailure: "block" is what keeps the guards fail-closed: since Claude Code 2.1.295 a hook that
+  // crashes (non-zero exit, no valid JSON) no longer refuses the tool call by itself. Older CLIs
+  // ignore the field, so emitting it is safe.
+  const guard = (matcher, script) => entry(matcher, script, { onFailure: 'block', timeout: 60 });
   return {
     SessionStart: [entry('startup|clear|resume|compact', 'session-start.js')],
-    PreToolUse: [entry('Write|Edit|NotebookEdit', 'guard-write.js'), entry('Read', 'guard-read.js'), entry('Bash|PowerShell', 'guard-shell.js')],
+    PreToolUse: [guard('Write|Edit|NotebookEdit', 'guard-write.js'), guard('Read', 'guard-read.js'), guard('Bash|PowerShell', 'guard-shell.js')],
     PostToolUse: [entry('Write|Edit|NotebookEdit', 'track-edit.js'), entry('Bash|PowerShell', 'track-checks.js')],
     Stop: [entry(null, 'ensure-checks.js', { timeout: stopTimeout })],
   };
@@ -35,6 +46,11 @@ function writeHooksConfig(root, cfg) {
     catch (e) { throw new Error(`${file} is not valid JSON (${e.message}). Fix or remove it, then re-run — fenceline never overwrites a settings file it cannot parse.`); }
   }
   settings.hooks = settings.hooks || {};
+  if (cfg.nativePermissions !== false) {
+    settings.permissions = settings.permissions || {};
+    const current = Array.isArray(settings.permissions.deny) ? settings.permissions.deny : [];
+    settings.permissions.deny = [...new Set([...current, ...nativeRules()])];
+  }
   for (const [event, list] of Object.entries(ourHooks(cfg))) {
     const foreign = (settings.hooks[event] || []).filter((e) => !JSON.stringify(e).includes(OURS));
     settings.hooks[event] = [...foreign, ...list];
@@ -51,6 +67,12 @@ function removeHooksConfig(root) {
     for (const [event, list] of Object.entries(settings.hooks || {})) {
       const foreign = list.filter((e) => !JSON.stringify(e).includes(OURS));
       if (foreign.length) settings.hooks[event] = foreign; else delete settings.hooks[event];
+    }
+    if (settings.permissions && Array.isArray(settings.permissions.deny)) {
+      const ours = new Set(nativeRules());
+      settings.permissions.deny = settings.permissions.deny.filter((r) => !ours.has(r));
+      if (!settings.permissions.deny.length) delete settings.permissions.deny;
+      if (!Object.keys(settings.permissions).length) delete settings.permissions;
     }
     if (settings.hooks && !Object.keys(settings.hooks).length) delete settings.hooks;
     if (!Object.keys(settings).length) { fs.unlinkSync(file); return { file: '.claude/settings.json', status: 'removed' }; }
